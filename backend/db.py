@@ -76,6 +76,44 @@ CREATE TABLE IF NOT EXISTS outbound_slips (
     signed_at TEXT,
     released INTEGER NOT NULL DEFAULT 0
 );
+
+-- yc_f07 同筒架双路抢挂筒：筒架台账
+CREATE TABLE IF NOT EXISTS creels (
+    creel_id TEXT PRIMARY KEY,
+    label TEXT,
+    created_at TEXT NOT NULL
+);
+
+-- yc_f07 筒架占位栏（口径甲互斥锁载体）：
+-- 一个筒架同一时刻只有一个占位（creel_id 主键）；
+-- 一只筒管全局只能占用一个筒架（cone_code 唯一）。
+CREATE TABLE IF NOT EXISTS creel_occupancy (
+    creel_id TEXT PRIMARY KEY,
+    cone_code TEXT NOT NULL UNIQUE,
+    route_side TEXT NOT NULL CHECK (route_side IN ('left','right')),
+    hang_id INTEGER,
+    locked_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- yc_f07 挂筒条：正式挂筒行（state='formal'）。
+-- 口径甲下只有抢挂胜出、占位成功的一路写入；败者事务回滚、零增。
+-- state='shadow' 为乙口径影子条预留，甲生产链路不产生。
+CREATE TABLE IF NOT EXISTS cone_hangs (
+    id INTEGER PRIMARY KEY,
+    creel_id TEXT NOT NULL,
+    cone_code TEXT NOT NULL,
+    route_side TEXT NOT NULL CHECK (route_side IN ('left','right')),
+    state TEXT NOT NULL DEFAULT 'formal' CHECK (state IN ('formal','shadow')),
+    outcome TEXT NOT NULL DEFAULT 'won' CHECK (outcome IN ('won','lost','hung')),
+    race_id TEXT,
+    actor TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cone_hangs_creel_cone
+    ON cone_hangs(creel_id, cone_code);
+CREATE INDEX IF NOT EXISTS idx_cone_hangs_state ON cone_hangs(state);
 '''
 
 
@@ -94,6 +132,32 @@ def session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.commit()
     except Exception:
         conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@contextmanager
+def immediate_txn(path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """口径甲专用：autocommit 连接上显式 ``BEGIN IMMEDIATE``。
+
+    立即取得 SQLite 保留写锁，使同一筒架的并发抢挂在事务入口串行化；
+    占位判定、挂筒行插入、占位栏写入全部落在同一事务内，任一冲突整体回滚。
+    """
+    conn = sqlite3.connect(
+        path or db_path(),
+        check_same_thread=False,
+        timeout=10.0,
+        isolation_level=None,
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
         raise
     finally:
         conn.close()

@@ -1,0 +1,22 @@
+﻿# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 娴嬭瘯杩愯鏃舵暟鎹簱锛坈onftest 鑷缓鑷垹锛?tests/_test.db
+tests/_test.db-*
+
+# 鏈湴楠岃瘉浜х墿
+*.log
+**/__pycache__/
+*.pyc
+data/*.db
+data/test_*.db
+*.db
+**/*.db
+**/*.bak
+logs/
+evidence/

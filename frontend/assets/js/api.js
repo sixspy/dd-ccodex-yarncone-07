@@ -84,5 +84,15 @@
         }),
       });
     },
+    // yc_f07 同筒架双路抢挂筒（口径甲：事务占位互斥）
+    creelHang(payload) {
+      return request("/api/tension/creel-hang", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    creelDiagram(creelId) {
+      return request("/api/tension/creels/" + encodeURIComponent(creelId) + "/diagram");
+    },
   };
 })();
